@@ -30,7 +30,8 @@ async function performanceFor(
   record: MarketRecord,
   interval: Timeframe,
 ): Promise<TimeframeChangePoint | null> {
-  const klines = await getKlines(record.marketType, record.symbol, interval, 2);
+  // 25 candles: current candle + previous 20 completed (Volume Change % baseline) + buffer
+  const klines = await getKlines(record.marketType, record.symbol, interval, 25);
   const perf = currentCandleChange(klines);
   if (!perf) return null;
   return {
@@ -47,6 +48,10 @@ async function performanceFor(
     candleOpenTime: perf.candleOpenTime,
     candleCloseTime: perf.candleCloseTime,
     isForming: perf.isForming,
+    volumeChangePercent: perf.volumeChangePercent,
+    currentVolume: perf.currentVolume,
+    averageVolume: perf.averageVolume,
+    volumeMultiplier: perf.volumeMultiplier,
     fetchedAt: Date.now(),
   };
 }

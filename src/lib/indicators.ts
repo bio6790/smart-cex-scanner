@@ -154,7 +154,14 @@ export interface CandleChange {
   candleOpenTime: number;
   candleCloseTime: number;
   isForming: boolean;
+  /** ((current volume − avg of previous 20 completed) / avg) × 100; null if <20 completed candles or avg = 0/NaN */
+  volumeChangePercent: number | null;
+  currentVolume: number;
+  averageVolume: number | null;
+  volumeMultiplier: number | null;
 }
+
+export const VOLUME_CHANGE_LOOKBACK = 20;
 
 /**
  * Timeframe candle performance — the basis of the screener's dynamic
@@ -164,6 +171,11 @@ export interface CandleChange {
  * change = (latestClose − latestOpen) / latestOpen × 100. While the candle
  * is still forming the value moves with price; `isForming` flags that.
  * This is deliberately NOT the rolling 24h ticker change.
+ *
+ * Volume Change % uses the same latest candle: its (base) volume so far vs
+ * the average base volume of the previous 20 COMPLETED candles of the same
+ * interval — (current − average) / average × 100. The incomplete candle is
+ * never included in the average.
  */
 export function currentCandleChange(klines: Kline[], now = Date.now()): CandleChange | null {
   if (klines.length === 0) return null;
@@ -171,6 +183,14 @@ export function currentCandleChange(klines: Kline[], now = Date.now()): CandleCh
   if (!Number.isFinite(last.open) || last.open <= 0 || !Number.isFinite(last.close)) return null;
   const pct = (c: Kline) => (c.open > 0 ? ((c.close - c.open) / c.open) * 100 : null);
   const prev = klines.length > 1 ? klines[klines.length - 2] : null;
+  const completed = klines.slice(0, -1);
+  let averageVolume: number | null = null;
+  if (completed.length >= VOLUME_CHANGE_LOOKBACK) {
+    const window = completed.slice(-VOLUME_CHANGE_LOOKBACK);
+    const avg = window.reduce((a, k) => a + k.volume, 0) / VOLUME_CHANGE_LOOKBACK;
+    averageVolume = Number.isFinite(avg) && avg > 0 ? avg : null;
+  }
+  const currentVolume = Number.isFinite(last.volume) ? last.volume : 0;
   return {
     changePercent: ((last.close - last.open) / last.open) * 100,
     previousChangePercent: prev ? pct(prev) : null,
@@ -181,6 +201,11 @@ export function currentCandleChange(klines: Kline[], now = Date.now()): CandleCh
     candleOpenTime: last.openTime,
     candleCloseTime: last.closeTime,
     isForming: now < last.closeTime,
+    volumeChangePercent:
+      averageVolume !== null ? ((currentVolume - averageVolume) / averageVolume) * 100 : null,
+    currentVolume,
+    averageVolume,
+    volumeMultiplier: averageVolume !== null ? currentVolume / averageVolume : null,
   };
 }
 

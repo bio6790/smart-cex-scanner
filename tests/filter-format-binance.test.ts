@@ -131,18 +131,35 @@ describe('timeframe-basis change filtering/sorting', () => {
       'SPOT:BTCUSDT': {
         recordId: 'SPOT:BTCUSDT', symbol: 'BTCUSDT', marketType: 'SPOT' as const, interval: '1h' as const,
         changePercent: 9, previousChangePercent: null, candleOpen: 1, candleClose: 1, candleHigh: 1, candleLow: 1,
-        candleOpenTime: 0, candleCloseTime: 0, isForming: true, fetchedAt: 0,
+        candleOpenTime: 0, candleCloseTime: 0, isForming: true,
+        volumeChangePercent: 150, currentVolume: 250, averageVolume: 100, volumeMultiplier: 2.5, fetchedAt: 0,
       },
     };
     const stale = withTimeframeChange([rows[0]], points, '1h', '4h');
     expect(stale[0].timeframeChangePercent).toBeNull();
+    expect(stale[0].volumeChangePercent).toBeNull();
     const fresh = withTimeframeChange([rows[0]], points, '1h', '1h');
     expect(fresh[0].timeframeChangePercent).toBe(9);
+    expect(fresh[0].volumeChangePercent).toBe(150);
   });
 
   it('labels timeframes for dynamic headers', () => {
     expect(timeframeLabel('4h')).toBe('4H');
     expect(timeframeLabel('15m')).toBe('15M');
     expect(timeframeLabel('1D')).toBe('1D');
+  });
+});
+
+describe('Volume Change % sorting', () => {
+  it('sorts by volumeChangePercent with missing values last', () => {
+    const rows = [
+      rec({ id: 'SPOT:AAAUSDT', volumeChangePercent: 50 }),
+      rec({ id: 'SPOT:BBBUSDT', volumeChangePercent: null }),
+      rec({ id: 'SPOT:CCCUSDT', volumeChangePercent: -20 }),
+    ];
+    const desc = sortRecords(rows, 'volumeChangePercent', 'desc');
+    expect(desc.map((r) => r.id)).toEqual(['SPOT:AAAUSDT', 'SPOT:CCCUSDT', 'SPOT:BBBUSDT']);
+    const asc = sortRecords(rows, 'volumeChangePercent', 'asc');
+    expect(asc.map((r) => r.id)).toEqual(['SPOT:CCCUSDT', 'SPOT:AAAUSDT', 'SPOT:BBBUSDT']);
   });
 });

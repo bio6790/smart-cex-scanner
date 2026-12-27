@@ -14,12 +14,18 @@ export function withTimeframeChange(
   interval: Timeframe,
 ): MarketRecord[] {
   if (pointsInterval !== interval) {
-    return records.map((r) => ({ ...r, timeframeChangePercent: null, timeframeChangeInterval: interval }));
+    return records.map((r) => ({
+      ...r,
+      timeframeChangePercent: null,
+      timeframeChangeInterval: interval,
+      volumeChangePercent: null,
+    }));
   }
   return records.map((r) => ({
     ...r,
     timeframeChangePercent: points[r.id]?.changePercent ?? null,
     timeframeChangeInterval: interval,
+    volumeChangePercent: points[r.id]?.volumeChangePercent ?? null,
   }));
 }
 
@@ -94,6 +100,8 @@ export function sortRecords(records: MarketRecord[], key: SortKey, dir: 'asc' | 
         return r.timeframeChangePercent ?? null;
       case 'quoteVolume':
         return r.quoteVolume;
+      case 'volumeChangePercent':
+        return r.volumeChangePercent ?? null;
       case 'volumeUsd':
         return r.volumeUsd ?? -1;
       case 'high24h':

@@ -40,6 +40,8 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
     { key: 'tfChange', label: `${tfLabel} Change %`, sortKey: 'timeframeChangePercent', align: 'right' },
     { key: 'change', label: '24H Change %', sortKey: 'priceChangePercent', align: 'right' },
     { key: 'volumeUsd', label: 'Volume USD', sortKey: 'volumeUsd', align: 'right' },
+    // Volume Change %: current {TF} candle volume vs average of previous 20 completed candles.
+    { key: 'volumeChange', label: 'Volume Change %', sortKey: 'volumeChangePercent', align: 'right' },
     { key: 'quoteVolume', label: 'Vol (quote)', sortKey: 'quoteVolume', align: 'right' },
     { key: 'high', label: 'High 24H', sortKey: 'high24h', align: 'right' },
     { key: 'low', label: 'Low 24H', sortKey: 'low24h', align: 'right' },
@@ -96,6 +98,7 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
         [tfHeader]: r.timeframeChangePercent ?? '',
         change24hPercent: r.priceChangePercent,
         volumeUsd: r.volumeUsd,
+        volumeChangePercent: r.volumeChangePercent ?? '',
         quoteVolume: r.quoteVolume,
         high24h: r.high24h,
         low24h: r.low24h,
@@ -103,7 +106,7 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
         openInterest: r.openInterest,
         updatedAt: new Date(r.updatedAt).toISOString(),
       })),
-      ['symbol', 'market', 'price', tfHeader, 'change24hPercent', 'volumeUsd', 'quoteVolume', 'high24h', 'low24h', 'fundingRate', 'openInterest', 'updatedAt'],
+      ['symbol', 'market', 'price', tfHeader, 'change24hPercent', 'volumeUsd', 'volumeChangePercent', 'quoteVolume', 'high24h', 'low24h', 'fundingRate', 'openInterest', 'updatedAt'],
     );
     downloadCsv(`smart-cex-scanner-${timeframe}-${Date.now()}.csv`, csv);
   };
@@ -160,6 +163,7 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
           ↻ Refresh {tfLabel}
         </button>
         <span>24H Change % (rolling ticker) shown separately — never mixed with {tfLabel}.</span>
+        <span><strong className="text-ink-300">Volume Change %</strong> = current {timeframe} candle volume vs average of previous 20 completed {timeframe} candles (+200% = 3× average).</span>
       </div>
 
       {filtered.length === 0 ? (
@@ -175,7 +179,7 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
                 {COLUMNS.filter((c) => visibleCols.includes(c.key)).map((c) => (
                   <th key={c.key} className={`px-3 py-2 font-semibold ${c.align === 'right' ? 'text-right' : ''}`}>
                     {c.sortKey ? (
-                      <button onClick={() => setSort(c.sortKey!)} className="hover:text-brand" title={c.key === 'tfChange' ? `Sort by current ${timeframe} candle change` : undefined}>
+                      <button onClick={() => setSort(c.sortKey!)} className="hover:text-brand" title={c.key === 'tfChange' ? `Sort by current ${timeframe} candle change` : c.key === 'volumeChange' ? `Sort by Volume Change % (current ${timeframe} candle vs avg previous 20)` : undefined}>
                         {c.label} {sortKey === c.sortKey ? (sortDir === 'desc' ? '▼' : '▲') : ''}
                       </button>
                     ) : (
@@ -212,6 +216,11 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
                     </td>
                   )}
                   {visibleCols.includes('volumeUsd') && <td className="px-3 py-2 text-right font-mono text-ink-300">{fmtUsd(r.volumeUsd)}</td>}
+                  {visibleCols.includes('volumeChange') && (
+                    <td className="px-3 py-2 text-right" title={r.volumeChangePercent == null ? 'Not enough completed candles yet (needs 20 previous candles)' : `Current ${timeframe} candle volume vs average of previous 20 completed candles`}>
+                      <Pct value={r.volumeChangePercent ?? null} />
+                    </td>
+                  )}
                   {visibleCols.includes('quoteVolume') && (
                     <td className="px-3 py-2 text-right font-mono text-ink-400">
                       {fmtCompact(r.quoteVolume)} <span className="text-2xs">{r.quoteAsset}</span>

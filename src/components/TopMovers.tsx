@@ -88,6 +88,7 @@ export default function TopMovers({ direction, limit = 30 }: { direction: 'gaine
                 <th className="px-3 py-2 text-right text-brand">{tfLabel} change</th>
                 <th className="px-3 py-2 text-right">24h change</th>
                 <th className="px-3 py-2 text-right">Volume USD</th>
+                <th className="px-3 py-2 text-right" title={`Current ${timeframe} candle volume vs average of previous 20 completed candles`}>Volume Change %</th>
                 <th className="px-3 py-2 text-right">24H High / Low</th>
                 <th className="px-3 py-2" />
               </tr>
@@ -102,6 +103,7 @@ export default function TopMovers({ direction, limit = 30 }: { direction: 'gaine
                   <td className="px-3 py-2 text-right font-bold"><Pct value={r.timeframeChangePercent ?? null} /></td>
                   <td className="px-3 py-2 text-right"><Pct value={r.priceChangePercent} /></td>
                   <td className="px-3 py-2 text-right font-mono text-ink-300">{fmtUsd(r.volumeUsd)}</td>
+                  <td className="px-3 py-2 text-right"><Pct value={r.volumeChangePercent ?? null} /></td>
                   <td className="px-3 py-2 text-right font-mono text-2xs"><span className="text-up">{fmtPrice(r.high24h)}</span> / <span className="text-down">{fmtPrice(r.low24h)}</span></td>
                   <td className="px-3 py-2"><button onClick={() => setChartSymbol(r.id)} className="rounded bg-ink-800 px-2 py-1 text-xs hover:bg-ink-700">📈</button></td>
                 </tr>

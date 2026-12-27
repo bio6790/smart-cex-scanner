@@ -138,3 +138,32 @@ describe('timeframe candle change (dynamic {TF} Change column)', () => {
     expect(currentCandleChange([candle(0, 100, 0, 999)], 0)).toBeNull();
   });
 });
+
+describe('Volume Change % (current candle vs avg previous 20 completed)', () => {
+  function candleVol(open: number, close: number, volume: number, openTime: number) {
+    return {
+      openTime, open, high: Math.max(open, close), low: Math.min(open, close),
+      close, volume, quoteVolume: close * volume, closeTime: openTime + 899_999, trades: 5,
+    };
+  }
+
+  it('computes (current − avg20)/avg20 × 100 with multiplier', () => {
+    const ks = Array.from({ length: 20 }, (_, i) => candleVol(100, 100, 100, i * 900_000));
+    ks.push(candleVol(100, 110, 250, 20 * 900_000)); // forming candle at 2.5× average volume
+    const r = currentCandleChange(ks, 20 * 900_000 + 1000);
+    expect(r?.averageVolume).toBeCloseTo(100);
+    expect(r?.currentVolume).toBe(250);
+    expect(r?.volumeMultiplier).toBeCloseTo(2.5);
+    expect(r?.volumeChangePercent).toBeCloseTo(150);
+  });
+
+  it('excludes the forming candle from the average and needs 20 completed candles', () => {
+    const ks = Array.from({ length: 5 }, (_, i) => candleVol(100, 100, 100, i * 900_000));
+    ks.push(candleVol(100, 100, 9999, 5 * 900_000));
+    const r = currentCandleChange(ks, 5 * 900_000 + 1000);
+    expect(r?.averageVolume).toBeNull();
+    expect(r?.volumeChangePercent).toBeNull();
+    expect(r?.volumeMultiplier).toBeNull();
+    expect(r?.currentVolume).toBe(9999);
+  });
+});

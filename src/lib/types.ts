@@ -27,7 +27,14 @@ export interface MarketRecord {
   quoteVolume: number;
   /** USD-equivalent 24h quote volume when reliably derivable, else null */
   volumeUsd: number | null;
-  /** Rolling 24h volume change % vs previous 24h (computed from klines when available) */
+  /**
+   * Volume Change % for the CURRENT candle of the selected timeframe:
+   * ((current candle volume − average volume of previous 20 completed candles)
+   * / average) × 100. Populated by /api/timeframe-performance (enriched in the
+   * UI only when the points belong to the selected timeframe); null otherwise.
+   * Example at 4h: volume so far in the forming 4h candle vs the average of
+   * the previous twenty completed 4h candles. +200% = 3× the average volume.
+   */
   volumeChangePercent: number | null;
   /**
    * Change % of the CURRENT candle for the selected timeframe
@@ -98,7 +105,7 @@ export const DEFAULT_FILTERS: ScreenerFilters = {
   onlyNegative: false,
 };
 
-export type SortKey = 'symbol' | 'price' | 'priceChangePercent' | 'timeframeChangePercent' | 'quoteVolume' | 'volumeUsd' | 'high24h' | 'low24h' | 'fundingRate' | 'openInterest' | 'updatedAt';
+export type SortKey = 'symbol' | 'price' | 'priceChangePercent' | 'timeframeChangePercent' | 'quoteVolume' | 'volumeUsd' | 'volumeChangePercent' | 'high24h' | 'low24h' | 'fundingRate' | 'openInterest' | 'updatedAt';
 
 /**
  * Performance of the current candle for one timeframe, e.g. interval `4h`
@@ -122,6 +129,18 @@ export interface TimeframeChangePoint {
   candleCloseTime: number;
   /** True while the candle is still forming (now < candleCloseTime) */
   isForming: boolean;
+  /**
+   * Volume Change %: ((currentCandleVolume − averageVolume) / averageVolume) × 100,
+   * where averageVolume is the mean BASE volume of the previous 20 COMPLETED
+   * candles of this interval. Null when fewer than 20 completed candles exist.
+   */
+  volumeChangePercent: number | null;
+  /** Volume of the latest (possibly forming) candle, base asset */
+  currentVolume: number;
+  /** Average base volume of previous 20 completed candles, if available */
+  averageVolume: number | null;
+  /** currentVolume / averageVolume (e.g. 2.5×), if available */
+  volumeMultiplier: number | null;
   fetchedAt: number;
 }
 
