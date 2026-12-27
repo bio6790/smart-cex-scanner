@@ -1,5 +1,12 @@
 // Number / price formatting helpers.
 
+import type { Timeframe } from './types';
+
+/** `4h` → `4H`, `15m` → `15M`, `1D` → `1D` — for dynamic column headers like "4H Change %". */
+export function timeframeLabel(tf: Timeframe): string {
+  return tf.toUpperCase();
+}
+
 export function fmtPrice(price: number): string {
   if (!Number.isFinite(price)) return '—';
   if (price >= 1000) return price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

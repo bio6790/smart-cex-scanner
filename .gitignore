@@ -7,3 +7,5 @@ out/
 coverage/
 dist/
 tsconfig.tsbuildinfo
+next-env.d.ts
+tsconfig.tsbuildinfo

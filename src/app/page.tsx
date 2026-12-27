@@ -6,8 +6,8 @@ import { useAppStore } from '@/lib/store';
 import ScreenerTable from '@/components/ScreenerTable';
 import TopMovers from '@/components/TopMovers';
 import ScanPanel from '@/components/ScanPanel';
-import { Badge, PageHeader, StatCard, Pct } from '@/components/ui';
-import { fmtPrice } from '@/lib/format';
+import { Badge, PageHeader, StatCard, Pct, TimeframeSelect } from '@/components/ui';
+import { fmtPrice, timeframeLabel } from '@/lib/format';
 
 const PANELS = [
   { id: 'screener', label: 'Main Screener' },
@@ -40,17 +40,24 @@ export default function DashboardPage() {
   const watchlists = useAppStore((s) => s.watchlists);
   const alertEvents = useAppStore((s) => s.alertEvents);
   const setChartSymbol = useAppStore((s) => s.setChartSymbol);
+  const timeframe = useAppStore((s) => s.timeframe);
+  const setTimeframe = useAppStore((s) => s.setTimeframe);
+  const tfPerformance = useAppStore((s) => s.tfPerformance);
+  const tfInterval = useAppStore((s) => s.tfPerformanceInterval);
   const [showPanelSettings, setShowPanelSettings] = useState(false);
+  const tfLabel = timeframeLabel(timeframe);
 
   const stats = useMemo(() => {
     const all = Object.values(markets);
+    const tfPoints = tfInterval === timeframe ? Object.values(tfPerformance) : [];
     return {
       total: all.length,
-      gainers: all.filter((r) => r.priceChangePercent > 0).length,
-      losers: all.filter((r) => r.priceChangePercent < 0).length,
+      tfAdvancers: tfPoints.filter((pt) => pt.changePercent > 0).length,
+      tfDecliners: tfPoints.filter((pt) => pt.changePercent < 0).length,
+      tfCovered: tfPoints.length,
       volume: all.reduce((acc, r) => acc + (r.volumeUsd ?? 0), 0),
     };
-  }, [markets]);
+  }, [markets, tfPerformance, tfInterval, timeframe]);
 
   const has = (id: string) => visiblePanels.includes(id);
   const toggle = (id: string) =>
@@ -64,9 +71,12 @@ export default function DashboardPage() {
         title="Dashboard"
         subtitle="Live Binance Spot + USDⓈ-M + COIN-M intelligence. Every number comes from real Binance public data — nothing is simulated."
         actions={
-          <button onClick={() => setShowPanelSettings((v) => !v)} className="rounded bg-ink-800 px-3 py-2 text-xs font-semibold text-ink-300 hover:bg-ink-700">
-            ▦ Customize panels
-          </button>
+          <>
+            <TimeframeSelect value={timeframe} onChange={setTimeframe} />
+            <button onClick={() => setShowPanelSettings((v) => !v)} className="rounded bg-ink-800 px-3 py-2 text-xs font-semibold text-ink-300 hover:bg-ink-700">
+              ▦ Customize panels
+            </button>
+          </>
         }
       />
 
@@ -85,8 +95,8 @@ export default function DashboardPage() {
 
       <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard label="Instruments tracked" value={stats.total.toLocaleString()} sub="Spot + USDⓈ-M + COIN-M" />
-        <StatCard label="Advancers (24h)" value={stats.gainers.toLocaleString()} tone="up" sub="positive rolling 24h change" />
-        <StatCard label="Decliners (24h)" value={stats.losers.toLocaleString()} tone="down" sub="negative rolling 24h change" />
+        <StatCard label={`Advancers (${tfLabel} candle)`} value={stats.tfCovered ? stats.tfAdvancers.toLocaleString() : '—'} tone="up" sub={`positive current ${timeframe} candle change · ${stats.tfCovered.toLocaleString()} covered`} />
+        <StatCard label={`Decliners (${tfLabel} candle)`} value={stats.tfCovered ? stats.tfDecliners.toLocaleString() : '—'} tone="down" sub={`negative current ${timeframe} candle change · ${stats.tfCovered.toLocaleString()} covered`} />
         <StatCard label="24h USD volume (tracked)" value={`$${(stats.volume / 1e9).toFixed(1)}B`} sub="sum of USD-equivalent quote volume" />
       </div>
 
@@ -100,14 +110,14 @@ export default function DashboardPage() {
 
         {has('gainers') && (
           <section>
-            <PanelTitle href="/gainers">Top Gainers (rolling 24h)</PanelTitle>
+            <PanelTitle href="/gainers">Top Gainers ({tfLabel} candle)</PanelTitle>
             <TopMovers direction="gainers" limit={10} />
           </section>
         )}
 
         {has('losers') && (
           <section>
-            <PanelTitle href="/losers">Top Losers (rolling 24h)</PanelTitle>
+            <PanelTitle href="/losers">Top Losers ({tfLabel} candle)</PanelTitle>
             <TopMovers direction="losers" limit={10} />
           </section>
         )}
@@ -182,7 +192,7 @@ export default function DashboardPage() {
                       <tr key={r.id} className="border-b border-ink-800 hover:bg-ink-850">
                         <td className="px-3 py-2 font-bold text-ink-100">{r.symbol} <Badge tone="brand">{r.marketType}</Badge></td>
                         <td className="px-3 py-2 text-right font-mono">${fmtPrice(r.price)}</td>
-                        <td className="px-3 py-2 text-right"><Pct value={r.priceChangePercent} /></td>
+                        <td className="px-3 py-2 text-right"><Pct value={tfInterval === timeframe ? (tfPerformance[r.id]?.changePercent ?? null) : null} /></td>
                         <td className="px-3 py-2 text-right"><button onClick={() => setChartSymbol(r.id)} className="rounded bg-ink-800 px-2 py-1 text-xs">📈</button></td>
                       </tr>
                     ))}

@@ -18,6 +18,7 @@ import type {
   ScreenerFilters,
   SortKey,
   Timeframe,
+  TimeframeChangePoint,
   Watchlist,
 } from './types';
 import { DEFAULT_FILTERS } from './types';
@@ -36,6 +37,13 @@ interface AppState {
   statuses: Record<MarketType, StreamStatus>;
   lastSnapshotAt: number | null;
   snapshotError: string | null;
+  /** Current-candle change % per instrument for `tfPerformanceInterval` (selected timeframe). */
+  tfPerformance: Record<string, TimeframeChangePoint>;
+  tfPerformanceInterval: Timeframe | null;
+  tfPerformanceFetchedAt: number | null;
+  tfPerformanceLoading: boolean;
+  tfPerformanceError: string | null;
+  tfPerformanceCovered: number;
   filters: ScreenerFilters;
   sortKey: SortKey;
   sortDir: 'asc' | 'desc';
@@ -58,6 +66,10 @@ interface AppState {
   toggleSidebar: () => void;
   setChartSymbol: (id: string | null) => void;
   setVisiblePanels: (panels: string[]) => void;
+  /** (Re)load current-candle change % for the selected timeframe (liquid universe). */
+  loadTimeframePerformance: () => Promise<void>;
+  /** Load current-candle change % for specific instruments (searched/visible rows, watchlists). */
+  loadTimeframePerformanceFor: (recordIds: string[]) => Promise<void>;
 
   addWatchlist: (name: string) => void;
   renameWatchlist: (id: string, name: string) => void;
@@ -90,6 +102,15 @@ const initialStatuses: Record<MarketType, StreamStatus> = {
 const DEFAULT_PANELS = ['screener', 'gainers', 'losers', 'volume-spike', 'early-pump', 'early-dump', 'breakout', 'momentum', 'open-interest', 'funding', 'watchlist', 'alerts'];
 
 let started = false;
+let tfGenericInFlight: Promise<void> | null = null;
+const tfForInFlight = new Map<string, Promise<void>>();
+
+async function fetchTfPoints(url: string): Promise<TimeframeChangePoint[]> {
+  const res = await fetch(url);
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error ?? `Timeframe performance request failed (HTTP ${res.status})`);
+  return (j.data ?? []) as TimeframeChangePoint[];
+}
 
 export const useAppStore = create<AppState>()(
   persist(
@@ -98,6 +119,12 @@ export const useAppStore = create<AppState>()(
       statuses: initialStatuses,
       lastSnapshotAt: null,
       snapshotError: null,
+      tfPerformance: {},
+      tfPerformanceInterval: null,
+      tfPerformanceFetchedAt: null,
+      tfPerformanceLoading: false,
+      tfPerformanceError: null,
+      tfPerformanceCovered: 0,
       filters: DEFAULT_FILTERS,
       sortKey: 'quoteVolume',
       sortDir: 'desc',
@@ -116,7 +143,76 @@ export const useAppStore = create<AppState>()(
       resetFilters: () => set({ filters: DEFAULT_FILTERS }),
       setSort: (key) =>
         set((s) => ({ sortKey: key, sortDir: s.sortKey === key && s.sortDir === 'desc' ? 'asc' : 'desc' })),
-      setTimeframe: (t) => set({ timeframe: t }),
+      setTimeframe: (t) => {
+        set({ timeframe: t });
+        // Every list that shows "{TF} change" must follow the new timeframe.
+        if (typeof window !== 'undefined') void get().loadTimeframePerformance();
+      },
+      loadTimeframePerformance: async () => {
+        if (tfGenericInFlight) return tfGenericInFlight;
+        const interval = get().timeframe;
+        tfGenericInFlight = (async () => {
+          set({ tfPerformanceLoading: true, tfPerformanceError: null });
+          try {
+            const data = await fetchTfPoints(
+              `/api/timeframe-performance?interval=${interval}&market=all&perMarket=400`,
+            );
+            // Discard if the user switched timeframe while fetching.
+            if (get().timeframe !== interval) return;
+            const map: Record<string, TimeframeChangePoint> = {};
+            for (const p of data) map[p.recordId] = p;
+            set({
+              tfPerformance: map,
+              tfPerformanceInterval: interval,
+              tfPerformanceFetchedAt: Date.now(),
+              tfPerformanceCovered: data.length,
+              tfPerformanceLoading: false,
+            });
+          } catch (err) {
+            if (get().timeframe === interval) {
+              set({
+                tfPerformanceLoading: false,
+                tfPerformanceError: err instanceof Error ? err.message : 'Timeframe performance failed',
+              });
+            }
+          } finally {
+            tfGenericInFlight = null;
+          }
+        })();
+        return tfGenericInFlight;
+      },
+      loadTimeframePerformanceFor: async (recordIds) => {
+        const ids = [...new Set(recordIds)].slice(0, 200);
+        if (ids.length === 0 || typeof window === 'undefined') return;
+        const interval = get().timeframe;
+        const key = `${interval}:${[...ids].sort().join(',')}`;
+        const existing = tfForInFlight.get(key);
+        if (existing) return existing;
+        const promise = (async () => {
+          try {
+            const data = await fetchTfPoints(
+              `/api/timeframe-performance?interval=${interval}&symbols=${encodeURIComponent(ids.join(','))}`,
+            );
+            if (get().timeframe !== interval || data.length === 0) return;
+            set((s) => {
+              const merged = { ...(s.tfPerformanceInterval === interval ? s.tfPerformance : {}) };
+              for (const p of data) merged[p.recordId] = p;
+              return {
+                tfPerformance: merged,
+                tfPerformanceInterval: interval,
+                tfPerformanceFetchedAt: Date.now(),
+                tfPerformanceCovered: Object.keys(merged).length,
+              };
+            });
+          } catch {
+            // Supplementary fetch for visible rows — generic data/error state stays authoritative.
+          } finally {
+            tfForInFlight.delete(key);
+          }
+        })();
+        tfForInFlight.set(key, promise);
+        return promise;
+      },
       setTheme: (t) => {
         set({ theme: t });
         if (typeof document !== 'undefined') {
@@ -186,7 +282,10 @@ export const useAppStore = create<AppState>()(
         })),
       applyScreener: (id) => {
         const sc = get().savedScreeners.find((x) => x.id === id);
-        if (sc) set({ filters: sc.filters, sortKey: sc.sortKey, sortDir: sc.sortDir, timeframe: sc.timeframe });
+        if (sc) {
+          set({ filters: sc.filters, sortKey: sc.sortKey, sortDir: sc.sortDir, timeframe: sc.timeframe });
+          if (typeof window !== 'undefined') void get().loadTimeframePerformance();
+        }
       },
       deleteScreener: (id) => set((s) => ({ savedScreeners: s.savedScreeners.filter((x) => x.id !== id) })),
       duplicateScreener: (id) => {
@@ -256,6 +355,11 @@ export const useAppStore = create<AppState>()(
 
         // 3) Periodic REST reconciliation (every 60s) — keeps funding/OI fresh too
         setInterval(() => void loadSnapshot(), 60_000);
+
+        // 4) Timeframe candle performance ("{TF} change") — follows the
+        //    selected timeframe and refreshes while candles form.
+        void get().loadTimeframePerformance();
+        setInterval(() => void get().loadTimeframePerformance(), 20_000);
       },
     }),
     {

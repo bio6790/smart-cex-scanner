@@ -1,8 +1,8 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/lib/store';
-import { fmtPrice } from '@/lib/format';
-import { Badge, PageHeader, Pct, inputCls } from '@/components/ui';
+import { fmtPrice, timeframeLabel } from '@/lib/format';
+import { Badge, PageHeader, Pct, TimeframeSelect, inputCls } from '@/components/ui';
 
 export default function Page() {
   const watchlists = useAppStore((s) => s.watchlists);
@@ -14,14 +14,34 @@ export default function Page() {
   const setWatchNote = useAppStore((s) => s.setWatchNote);
   const moveWatchSymbol = useAppStore((s) => s.moveWatchSymbol);
   const setChartSymbol = useAppStore((s) => s.setChartSymbol);
+  const timeframe = useAppStore((s) => s.timeframe);
+  const setTimeframe = useAppStore((s) => s.setTimeframe);
+  const tfPerformance = useAppStore((s) => s.tfPerformance);
+  const tfInterval = useAppStore((s) => s.tfPerformanceInterval);
+  const loadTfFor = useAppStore((s) => s.loadTimeframePerformanceFor);
   const [name, setName] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const active = watchlists.find((w) => w.id === activeId) ?? watchlists[0];
+  const tfLabel = timeframeLabel(timeframe);
+  const tfMatches = tfInterval === timeframe;
+  const activeSymbolsKey = useMemo(() => (active?.symbols ?? []).join(','), [active]);
+  const requestedRef = useRef<Set<string>>(new Set());
+
+  // Fetch {TF} candle data for watchlist symbols outside the generic liquid universe.
+  useEffect(() => {
+    const ids = activeSymbolsKey ? activeSymbolsKey.split(',') : [];
+    const missing = ids.filter((id) => !tfPerformance[id] && !requestedRef.current.has(`${timeframe}:${id}`));
+    if (missing.length === 0) return;
+    missing.forEach((id) => requestedRef.current.add(`${timeframe}:${id}`));
+    void loadTfFor(missing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSymbolsKey, timeframe, tfMatches]);
 
   return (
     <div>
-      <PageHeader title="Watchlists" subtitle="Multiple live watchlists. The same base asset in Spot, USDⓈ-M and COIN-M stays as separate instruments — they are never merged." />
+      <PageHeader title="Watchlists" subtitle="Multiple live watchlists. The same base asset in Spot, USDⓈ-M and COIN-M stays as separate instruments — they are never merged."
+        actions={<span className="flex items-center gap-2"><span className="text-xs font-semibold text-ink-400">Timeframe:</span><TimeframeSelect value={timeframe} onChange={setTimeframe} /></span>} />
       <div className="mb-4 flex flex-wrap gap-2">
         <input className="w-56" style={{}} value={name} onChange={(e) => setName(e.target.value)} placeholder="New watchlist name" onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) { addWatchlist(name.trim()); setName(''); } }} />
         <button onClick={() => { if (name.trim()) { addWatchlist(name.trim()); setName(''); } }} className="rounded bg-brand px-3 py-2 text-xs font-bold text-ink-950">+ Create watchlist</button>
@@ -49,7 +69,7 @@ export default function Page() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-sm">
                 <thead><tr className="border-b border-ink-700 text-left text-2xs uppercase tracking-wider text-ink-500">
-                  <th className="px-3 py-2">Symbol</th><th className="px-3 py-2 text-right">Price</th><th className="px-3 py-2 text-right">24h %</th><th className="px-3 py-2">Note</th><th className="px-3 py-2" />
+                  <th className="px-3 py-2">Symbol</th><th className="px-3 py-2 text-right">Price</th><th className="px-3 py-2 text-right text-brand">{tfLabel} %</th><th className="px-3 py-2 text-right">24h %</th><th className="px-3 py-2">Note</th><th className="px-3 py-2" />
                 </tr></thead>
                 <tbody>
                   {active.symbols.map((id, idx) => {
@@ -57,13 +77,14 @@ export default function Page() {
                     if (!r) return (
                       <tr key={id} className="border-b border-ink-800">
                         <td className="px-3 py-2 text-ink-400">{id} <span className="text-2xs">(waiting for live data…)</span></td>
-                        <td colSpan={4} className="px-3 py-2 text-right"><button onClick={() => toggleWatchSymbol(active.id, id)} className="rounded bg-ink-800 px-2 py-1 text-xs text-down">Remove</button></td>
+                        <td colSpan={5} className="px-3 py-2 text-right"><button onClick={() => toggleWatchSymbol(active.id, id)} className="rounded bg-ink-800 px-2 py-1 text-xs text-down">Remove</button></td>
                       </tr>
                     );
                     return (
                       <tr key={id} className="border-b border-ink-800 hover:bg-ink-850">
                         <td className="px-3 py-2 font-bold text-ink-100">{r.baseAsset}/{r.quoteAsset} <Badge tone="brand">{r.marketType}</Badge></td>
                         <td className="px-3 py-2 text-right font-mono">${fmtPrice(r.price)}</td>
+                        <td className="px-3 py-2 text-right"><Pct value={tfMatches ? (tfPerformance[id]?.changePercent ?? null) : null} /></td>
                         <td className="px-3 py-2 text-right"><Pct value={r.priceChangePercent} /></td>
                         <td className="px-3 py-2"><input className="w-full min-w-[160px] rounded border border-ink-700 bg-ink-800 px-2 py-1 text-xs" value={active.notes[id] ?? ''} placeholder="Add a note…" onChange={(e) => setWatchNote(active.id, id, e.target.value)} /></td>
                         <td className="px-3 py-2">

@@ -110,3 +110,31 @@ describe('detection engines', () => {
     expect(s.pump.strength).toBeLessThanOrEqual(100);
   });
 });
+
+import { currentCandleChange } from '../src/lib/indicators';
+
+describe('timeframe candle change (dynamic {TF} Change column)', () => {
+  function candle(open: number, close: number, openTime: number, closeTime: number) {
+    return {
+      openTime, open, high: Math.max(open, close) * 1.01, low: Math.min(open, close) * 0.99,
+      close, volume: 100, quoteVolume: 10000, closeTime, trades: 5,
+    };
+  }
+
+  it('uses the latest (possibly forming) candle: close vs its open', () => {
+    const k = [candle(100, 110, 0, 999), candle(110, 99, 1000, 1999)];
+    const r = currentCandleChange(k, 1500);
+    expect(r?.changePercent).toBeCloseTo(-10); // 99 vs 110 of the latest candle, NOT the +10% previous candle
+    expect(r?.previousChangePercent).toBeCloseTo(10);
+    expect(r?.isForming).toBe(true);
+    expect(r?.candleOpen).toBe(110);
+    expect(r?.candleClose).toBe(99);
+  });
+
+  it('marks closed candles as not forming and rejects invalid data', () => {
+    const k = [candle(100, 100, 0, 999)];
+    expect(currentCandleChange(k, 5000)?.isForming).toBe(false);
+    expect(currentCandleChange([], 0)).toBeNull();
+    expect(currentCandleChange([candle(0, 100, 0, 999)], 0)).toBeNull();
+  });
+});

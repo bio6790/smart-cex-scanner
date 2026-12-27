@@ -1,6 +1,27 @@
 // Screener filter engine — pure functions over MarketRecord lists.
 
-import type { MarketRecord, ScreenerFilters, SortKey } from './types';
+import type { MarketRecord, ScreenerFilters, SortKey, Timeframe, TimeframeChangePoint } from './types';
+
+/**
+ * Enrich records with the current-candle change % for `interval` (only when
+ * the supplied points belong to that same interval — stale values from a
+ * previous timeframe are dropped to null instead of being mislabeled).
+ */
+export function withTimeframeChange(
+  records: MarketRecord[],
+  points: Record<string, TimeframeChangePoint>,
+  pointsInterval: Timeframe | null,
+  interval: Timeframe,
+): MarketRecord[] {
+  if (pointsInterval !== interval) {
+    return records.map((r) => ({ ...r, timeframeChangePercent: null, timeframeChangeInterval: interval }));
+  }
+  return records.map((r) => ({
+    ...r,
+    timeframeChangePercent: points[r.id]?.changePercent ?? null,
+    timeframeChangeInterval: interval,
+  }));
+}
 
 const num = (s: string): number | null => {
   const t = s.trim();
@@ -9,7 +30,19 @@ const num = (s: string): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-export function applyFilters(records: MarketRecord[], f: ScreenerFilters): MarketRecord[] {
+export interface ApplyFilterOptions {
+  /**
+   * Which change % the min/max-change and positive/negative filters act on.
+   * `24h` (default, backward compatible) = rolling 24h ticker change.
+   * `timeframe` = change % of the current candle of the selected timeframe
+   * (e.g. 4h candle when timeframe is 4h). Records without timeframe data
+   * are excluded whenever a timeframe-change condition is active — the UI
+   * never substitutes the 24h value silently.
+   */
+  changeBasis?: '24h' | 'timeframe';
+}
+
+export function applyFilters(records: MarketRecord[], f: ScreenerFilters, opts: ApplyFilterOptions = {}): MarketRecord[] {
   const minPrice = num(f.minPrice);
   const maxPrice = num(f.maxPrice);
   const minChange = num(f.minChange);
@@ -21,6 +54,8 @@ export function applyFilters(records: MarketRecord[], f: ScreenerFilters): Marke
   const minOi = num(f.minOpenInterest);
   const maxOi = num(f.maxOpenInterest);
   const q = f.search.trim().toUpperCase();
+  const changeOf = (r: MarketRecord): number | null =>
+    opts.changeBasis === 'timeframe' ? (r.timeframeChangePercent ?? null) : r.priceChangePercent;
 
   return records.filter((r) => {
     if (f.marketMode === 'SPOT' && r.marketType !== 'SPOT') return false;
@@ -30,10 +65,11 @@ export function applyFilters(records: MarketRecord[], f: ScreenerFilters): Marke
     if (q && !r.symbol.includes(q) && !r.baseAsset.includes(q)) return false;
     if (minPrice !== null && r.price < minPrice) return false;
     if (maxPrice !== null && r.price > maxPrice) return false;
-    if (minChange !== null && r.priceChangePercent < minChange) return false;
-    if (maxChange !== null && r.priceChangePercent > maxChange) return false;
-    if (f.onlyPositive && r.priceChangePercent <= 0) return false;
-    if (f.onlyNegative && r.priceChangePercent >= 0) return false;
+    const chg = changeOf(r);
+    if (minChange !== null && (chg === null || chg < minChange)) return false;
+    if (maxChange !== null && (chg === null || chg > maxChange)) return false;
+    if (f.onlyPositive && (chg === null || chg <= 0)) return false;
+    if (f.onlyNegative && (chg === null || chg >= 0)) return false;
     if (minVol !== null && (r.volumeUsd === null || r.volumeUsd < minVol)) return false;
     if (maxVol !== null && (r.volumeUsd === null || r.volumeUsd > maxVol)) return false;
     if (minFund !== null && (r.fundingRate === null || r.fundingRate * 100 < minFund)) return false;
@@ -46,7 +82,7 @@ export function applyFilters(records: MarketRecord[], f: ScreenerFilters): Marke
 
 export function sortRecords(records: MarketRecord[], key: SortKey, dir: 'asc' | 'desc'): MarketRecord[] {
   const factor = dir === 'asc' ? 1 : -1;
-  const value = (r: MarketRecord): number | string => {
+  const value = (r: MarketRecord): number | string | null => {
     switch (key) {
       case 'symbol':
         return r.symbol;
@@ -54,6 +90,8 @@ export function sortRecords(records: MarketRecord[], key: SortKey, dir: 'asc' | 
         return r.price;
       case 'priceChangePercent':
         return r.priceChangePercent;
+      case 'timeframeChangePercent':
+        return r.timeframeChangePercent ?? null;
       case 'quoteVolume':
         return r.quoteVolume;
       case 'volumeUsd':
@@ -73,6 +111,11 @@ export function sortRecords(records: MarketRecord[], key: SortKey, dir: 'asc' | 
   return [...records].sort((a, b) => {
     const va = value(a);
     const vb = value(b);
+    // Missing values (e.g. no timeframe-candle data yet) always sort last,
+    // in both directions — they are never treated as 0% or −∞ gains.
+    if (va === null && vb === null) return 0;
+    if (va === null) return 1;
+    if (vb === null) return -1;
     if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb) * factor;
     return ((va as number) - (vb as number)) * factor;
   });

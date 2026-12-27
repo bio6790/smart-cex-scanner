@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useAppStore } from '@/lib/store';
-import { fmtCompact, fmtPrice, fmtUsd } from '@/lib/format';
+import { fmtCompact, fmtPrice, fmtUsd, timeframeLabel } from '@/lib/format';
 import { Badge, EmptyState, Pct, TimeframeSelect, inputCls, labelCls } from './ui';
 import type { Timeframe } from '@/lib/types';
 
@@ -12,6 +12,7 @@ export interface ScanRow {
   marketType: string;
   price: number;
   priceChangePercent: number;
+  timeframeChangePercent?: number | null;
   volumeUsd: number | null;
   timeframe: Timeframe;
   detectedAt: number;
@@ -166,6 +167,7 @@ export default function ScanPanel({ kind, compact = false }: { kind: ScanKind; c
                 <th className="px-3 py-2">Symbol</th>
                 <th className="px-3 py-2">Market</th>
                 <th className="px-3 py-2 text-right">Price</th>
+                <th className="px-3 py-2 text-right text-brand">{timeframeLabel(timeframe)} %</th>
                 <th className="px-3 py-2 text-right">24h %</th>
                 <th className="px-3 py-2 text-right">Signal</th>
                 <th className="px-3 py-2 text-right">Detail</th>
@@ -180,6 +182,7 @@ export default function ScanPanel({ kind, compact = false }: { kind: ScanKind; c
                     <td className="px-3 py-2 font-bold text-ink-100">{r.symbol}</td>
                     <td className="px-3 py-2"><Badge tone="brand">{r.marketType}</Badge></td>
                     <td className="px-3 py-2 text-right font-mono">${fmtPrice(r.price)}</td>
+                    <td className="px-3 py-2 text-right"><Pct value={r.timeframeChangePercent ?? null} /></td>
                     <td className="px-3 py-2 text-right"><Pct value={r.priceChangePercent} /></td>
                     {metricCell(kind, r)}
                     <td className="px-3 py-2 text-right font-mono text-ink-400">{fmtUsd(r.volumeUsd)}</td>
@@ -192,7 +195,7 @@ export default function ScanPanel({ kind, compact = false }: { kind: ScanKind; c
                   </tr>
                   {expanded === r.recordId && (
                     <tr key={`${r.recordId}-why`} className="border-b border-ink-800 bg-ink-850">
-                      <td colSpan={8} className="px-3 py-2">
+                      <td colSpan={9} className="px-3 py-2">
                         <ul className="list-inside list-disc text-xs leading-relaxed text-ink-300">
                           {r.reasons.map((x, i) => <li key={i}>{x}</li>)}
                           <li className="text-ink-500">Detected at {new Date(r.detectedAt).toLocaleString('en-GB')} · {r.timeframe} candles · incomplete candle excluded from averages/levels</li>

@@ -1,26 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/lib/store';
-import { applyFilters, sortRecords } from '@/lib/filter';
-import { downloadCsv, fmtCompact, fmtFunding, fmtPrice, fmtUsd, toCsv } from '@/lib/format';
+import { applyFilters, sortRecords, withTimeframeChange } from '@/lib/filter';
+import { downloadCsv, fmtCompact, fmtFunding, fmtPrice, fmtUsd, timeframeLabel, toCsv } from '@/lib/format';
 import { Badge, EmptyState, LoadingState, Pct } from './ui';
 import type { MarketRecord, SortKey } from '@/lib/types';
-
-const COLUMNS: { key: string; label: string; sortKey?: SortKey; align?: 'right' | 'left' }[] = [
-  { key: 'symbol', label: 'Symbol', sortKey: 'symbol' },
-  { key: 'marketType', label: 'Market' },
-  { key: 'price', label: 'Price', sortKey: 'price', align: 'right' },
-  { key: 'change', label: 'Change %', sortKey: 'priceChangePercent', align: 'right' },
-  { key: 'volumeUsd', label: 'Volume USD', sortKey: 'volumeUsd', align: 'right' },
-  { key: 'quoteVolume', label: 'Vol (quote)', sortKey: 'quoteVolume', align: 'right' },
-  { key: 'high', label: 'High 24H', sortKey: 'high24h', align: 'right' },
-  { key: 'low', label: 'Low 24H', sortKey: 'low24h', align: 'right' },
-  { key: 'funding', label: 'Funding', sortKey: 'fundingRate', align: 'right' },
-  { key: 'oi', label: 'Open Interest', sortKey: 'openInterest', align: 'right' },
-  { key: 'updated', label: 'Updated', sortKey: 'updatedAt', align: 'right' },
-  { key: 'actions', label: 'Actions' },
-];
 
 const PAGE_SIZE = 150;
 
@@ -33,11 +18,47 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
   const setChartSymbol = useAppStore((s) => s.setChartSymbol);
   const watchlists = useAppStore((s) => s.watchlists);
   const toggleWatchSymbol = useAppStore((s) => s.toggleWatchSymbol);
+  const timeframe = useAppStore((s) => s.timeframe);
+  const tfPerformance = useAppStore((s) => s.tfPerformance);
+  const tfInterval = useAppStore((s) => s.tfPerformanceInterval);
+  const tfFetchedAt = useAppStore((s) => s.tfPerformanceFetchedAt);
+  const tfLoading = useAppStore((s) => s.tfPerformanceLoading);
+  const tfError = useAppStore((s) => s.tfPerformanceError);
+  const tfCovered = useAppStore((s) => s.tfPerformanceCovered);
+  const loadTf = useAppStore((s) => s.loadTimeframePerformance);
+  const loadTfFor = useAppStore((s) => s.loadTimeframePerformanceFor);
+
+  const tfMatches = tfInterval === timeframe;
+  const tfLabel = timeframeLabel(timeframe);
+
+  const COLUMNS: { key: string; label: string; sortKey?: SortKey; align?: 'right' | 'left' }[] = [
+    { key: 'symbol', label: 'Symbol', sortKey: 'symbol' },
+    { key: 'marketType', label: 'Market' },
+    { key: 'price', label: 'Price', sortKey: 'price', align: 'right' },
+    // Dynamic timeframe column: follows the selected timeframe (e.g. "4H Change %"
+    // when timeframe is 4h) — current-candle change from Binance klines.
+    { key: 'tfChange', label: `${tfLabel} Change %`, sortKey: 'timeframeChangePercent', align: 'right' },
+    { key: 'change', label: '24H Change %', sortKey: 'priceChangePercent', align: 'right' },
+    { key: 'volumeUsd', label: 'Volume USD', sortKey: 'volumeUsd', align: 'right' },
+    { key: 'quoteVolume', label: 'Vol (quote)', sortKey: 'quoteVolume', align: 'right' },
+    { key: 'high', label: 'High 24H', sortKey: 'high24h', align: 'right' },
+    { key: 'low', label: 'Low 24H', sortKey: 'low24h', align: 'right' },
+    { key: 'funding', label: 'Funding', sortKey: 'fundingRate', align: 'right' },
+    { key: 'oi', label: 'Open Interest', sortKey: 'openInterest', align: 'right' },
+    { key: 'updated', label: 'Updated', sortKey: 'updatedAt', align: 'right' },
+    { key: 'actions', label: 'Actions' },
+  ];
+
   const [visibleCols, setVisibleCols] = useState<string[]>(COLUMNS.map((c) => c.key));
   const [shown, setShown] = useState(PAGE_SIZE);
   const [showCols, setShowCols] = useState(false);
+  const requestedRef = useRef<Set<string>>(new Set());
 
   const all = useMemo(() => Object.values(markets), [markets]);
+  const enriched = useMemo(
+    () => withTimeframeChange(all, tfPerformance, tfInterval, timeframe),
+    [all, tfPerformance, tfInterval, timeframe],
+  );
   const filtered = useMemo(() => {
     const f = {
       ...filters,
@@ -45,19 +66,35 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
       onlyPositive: preset?.onlyPositive ?? filters.onlyPositive,
       onlyNegative: preset?.onlyNegative ?? filters.onlyNegative,
     };
-    return sortRecords(applyFilters(all, f), sortKey, sortDir);
-  }, [all, filters, sortKey, sortDir, preset]);
+    // Change filters/sort basis = selected timeframe candle (24H stays a separate column).
+    return sortRecords(applyFilters(enriched, f, { changeBasis: 'timeframe' }), sortKey, sortDir);
+  }, [enriched, filters, sortKey, sortDir, preset]);
 
   const rows = filtered.slice(0, shown);
   const inWatchlist = (id: string) => watchlists.some((w) => w.symbols.includes(id));
 
+  // On-demand: fetch {TF} candle data for visible rows outside the generic
+  // liquid universe (e.g. a searched low-volume symbol). Once per symbol per timeframe.
+  useEffect(() => {
+    if (tfLoading && !tfMatches) return;
+    const missing = rows
+      .map((r) => r.id)
+      .filter((id) => !tfPerformance[id] && !requestedRef.current.has(`${timeframe}:${id}`));
+    if (missing.length === 0) return;
+    missing.forEach((id) => requestedRef.current.add(`${timeframe}:${id}`));
+    void loadTfFor(missing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows.map((r) => r.id).join(','), timeframe, tfMatches]);
+
   const exportCsv = () => {
+    const tfHeader = `${tfLabel.toLowerCase()}ChangePercent`;
     const csv = toCsv(
       filtered.map((r) => ({
         symbol: r.symbol,
         market: r.marketType,
         price: r.price,
-        changePercent: r.priceChangePercent,
+        [tfHeader]: r.timeframeChangePercent ?? '',
+        change24hPercent: r.priceChangePercent,
         volumeUsd: r.volumeUsd,
         quoteVolume: r.quoteVolume,
         high24h: r.high24h,
@@ -66,9 +103,9 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
         openInterest: r.openInterest,
         updatedAt: new Date(r.updatedAt).toISOString(),
       })),
-      ['symbol', 'market', 'price', 'changePercent', 'volumeUsd', 'quoteVolume', 'high24h', 'low24h', 'fundingRate', 'openInterest', 'updatedAt'],
+      ['symbol', 'market', 'price', tfHeader, 'change24hPercent', 'volumeUsd', 'quoteVolume', 'high24h', 'low24h', 'fundingRate', 'openInterest', 'updatedAt'],
     );
-    downloadCsv(`smart-cex-scanner-${Date.now()}.csv`, csv);
+    downloadCsv(`smart-cex-scanner-${timeframe}-${Date.now()}.csv`, csv);
   };
 
   if (all.length === 0) return <LoadingState label="Connecting to Binance streams…" />;
@@ -107,17 +144,38 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-ink-800 px-3 py-1.5 text-2xs text-ink-500">
+        <span>
+          <strong className="text-brand">{tfLabel} Change %</strong> = current {timeframe} candle (close vs candle open) from Binance klines · updates every ~20s
+          {tfMatches && tfFetchedAt ? ` · ${tfCovered.toLocaleString()} symbols covered · ${new Date(tfFetchedAt).toLocaleTimeString('en-GB', { hour12: false })}` : ''}
+        </span>
+        {tfLoading && <span className="text-amber-400">Loading {tfLabel} candle data…</span>}
+        {tfError && !tfLoading && (
+          <span className="text-down">
+            ⚠ {tfError}{' '}
+            <button onClick={() => void loadTf()} className="underline hover:text-brand">Retry</button>
+          </span>
+        )}
+        <button onClick={() => void loadTf()} disabled={tfLoading} className="rounded bg-ink-800 px-2 py-0.5 font-semibold text-ink-300 hover:bg-ink-700 disabled:opacity-50">
+          ↻ Refresh {tfLabel}
+        </button>
+        <span>24H Change % (rolling ticker) shown separately — never mixed with {tfLabel}.</span>
+      </div>
+
       {filtered.length === 0 ? (
-        <EmptyState title="No symbols match the current filters" hint="Try widening the price / volume ranges or clearing the search." />
+        <EmptyState
+          title="No symbols match the current filters"
+          hint={`Change filters act on the ${tfLabel} candle change. Try widening the ranges, clearing the search, or waiting for ${tfLabel} data to load (symbols without ${tfLabel} data are excluded while a ${tfLabel} filter is active).`}
+        />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-sm">
+          <table className="w-full min-w-[980px] text-sm">
             <thead>
               <tr className="border-b border-ink-700 text-left text-2xs uppercase tracking-wider text-ink-500">
                 {COLUMNS.filter((c) => visibleCols.includes(c.key)).map((c) => (
                   <th key={c.key} className={`px-3 py-2 font-semibold ${c.align === 'right' ? 'text-right' : ''}`}>
                     {c.sortKey ? (
-                      <button onClick={() => setSort(c.sortKey!)} className="hover:text-brand">
+                      <button onClick={() => setSort(c.sortKey!)} className="hover:text-brand" title={c.key === 'tfChange' ? `Sort by current ${timeframe} candle change` : undefined}>
                         {c.label} {sortKey === c.sortKey ? (sortDir === 'desc' ? '▼' : '▲') : ''}
                       </button>
                     ) : (
@@ -143,8 +201,13 @@ export default function ScreenerTable({ preset }: { preset?: { marketMode?: 'ALL
                     </td>
                   )}
                   {visibleCols.includes('price') && <td className="px-3 py-2 text-right font-mono text-ink-100">{fmtPrice(r.price)}</td>}
+                  {visibleCols.includes('tfChange') && (
+                    <td className="px-3 py-2 text-right" title={r.timeframeChangePercent == null ? 'No candle data for this timeframe yet' : `Current ${timeframe} candle change`}>
+                      <Pct value={r.timeframeChangePercent ?? null} />
+                    </td>
+                  )}
                   {visibleCols.includes('change') && (
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2 text-right" title="Rolling 24h ticker change">
                       <Pct value={r.priceChangePercent} />
                     </td>
                   )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyFilters, sortRecords, countActiveFilters } from '../src/lib/filter';
-import { fmtPrice, fmtUsd, fmtFunding, toCsv } from '../src/lib/format';
+import { applyFilters, sortRecords, countActiveFilters, withTimeframeChange } from '../src/lib/filter';
+import { fmtPrice, fmtUsd, fmtFunding, timeframeLabel, toCsv } from '../src/lib/format';
 import { normalizeTicker, normalizeMiniTicker, splitSymbol } from '../src/lib/binance';
 import { DEFAULT_FILTERS } from '../src/lib/types';
 import type { MarketRecord } from '../src/lib/types';
@@ -92,5 +92,57 @@ describe('binance normalization', () => {
     expect(u?.price).toBe(65000.5);
     expect(u?.priceChangePercent).toBe(1.56);
     expect(normalizeMiniTicker({}, 'SPOT')).toBeNull();
+  });
+});
+
+describe('timeframe-basis change filtering/sorting', () => {
+  const rows = [
+    // 24h is NEGATIVE but the current 4h candle is positive — basis must matter.
+    rec({ id: 'SPOT:BTCUSDT', priceChangePercent: -0.4, timeframeChangePercent: 2.5, timeframeChangeInterval: '4h' }),
+    rec({ id: 'USDT-M:ETHUSDT', marketType: 'USDT-M', symbol: 'ETHUSDT', baseAsset: 'ETH', priceChangePercent: 8, timeframeChangePercent: -1.2, timeframeChangeInterval: '4h' }),
+    rec({ id: 'COIN-M:BTCUSD_PERP', marketType: 'COIN-M', symbol: 'BTCUSD_PERP', baseAsset: 'BTC', quoteAsset: 'USD', priceChangePercent: 3, timeframeChangePercent: null, timeframeChangeInterval: '4h' }),
+  ];
+
+  it('timeframe basis: onlyPositive keeps the 4h-positive symbol even though its 24h is negative', () => {
+    const out = applyFilters(rows, { ...DEFAULT_FILTERS, onlyPositive: true }, { changeBasis: 'timeframe' });
+    expect(out.map((r) => r.id)).toEqual(['SPOT:BTCUSDT']);
+  });
+
+  it('default 24h basis is unchanged (backward compatible)', () => {
+    const out = applyFilters(rows, { ...DEFAULT_FILTERS, onlyPositive: true });
+    expect(out.map((r) => r.id)).toEqual(['USDT-M:ETHUSDT', 'COIN-M:BTCUSD_PERP']);
+  });
+
+  it('timeframe min-change excludes symbols without timeframe data', () => {
+    const out = applyFilters(rows, { ...DEFAULT_FILTERS, minChange: '0' }, { changeBasis: 'timeframe' });
+    expect(out.map((r) => r.id)).toEqual(['SPOT:BTCUSDT']);
+  });
+
+  it('sorts by timeframe change with missing values last in both directions', () => {
+    const desc = sortRecords(rows, 'timeframeChangePercent', 'desc');
+    expect(desc.map((r) => r.id)).toEqual(['SPOT:BTCUSDT', 'USDT-M:ETHUSDT', 'COIN-M:BTCUSD_PERP']);
+    const asc = sortRecords(rows, 'timeframeChangePercent', 'asc');
+    expect(asc[asc.length - 1].id).toBe('COIN-M:BTCUSD_PERP');
+    expect(asc[0].id).toBe('USDT-M:ETHUSDT');
+  });
+
+  it('withTimeframeChange drops stale-interval points to null', () => {
+    const points = {
+      'SPOT:BTCUSDT': {
+        recordId: 'SPOT:BTCUSDT', symbol: 'BTCUSDT', marketType: 'SPOT' as const, interval: '1h' as const,
+        changePercent: 9, previousChangePercent: null, candleOpen: 1, candleClose: 1, candleHigh: 1, candleLow: 1,
+        candleOpenTime: 0, candleCloseTime: 0, isForming: true, fetchedAt: 0,
+      },
+    };
+    const stale = withTimeframeChange([rows[0]], points, '1h', '4h');
+    expect(stale[0].timeframeChangePercent).toBeNull();
+    const fresh = withTimeframeChange([rows[0]], points, '1h', '1h');
+    expect(fresh[0].timeframeChangePercent).toBe(9);
+  });
+
+  it('labels timeframes for dynamic headers', () => {
+    expect(timeframeLabel('4h')).toBe('4H');
+    expect(timeframeLabel('15m')).toBe('15M');
+    expect(timeframeLabel('1D')).toBe('1D');
   });
 });

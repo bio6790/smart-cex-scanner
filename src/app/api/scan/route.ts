@@ -8,7 +8,7 @@
 // Incomplete candles are excluded from averages/levels inside the engines.
 
 import { cached, getKlines, getTickers, jsonError, mapLimit, parseMarket } from '@/lib/server';
-import { breakout, earlySignals, momentum, smartScore, volumeSpike } from '@/lib/indicators';
+import { breakout, currentCandleChange, earlySignals, momentum, smartScore, volumeSpike } from '@/lib/indicators';
 import { TIMEFRAMES } from '@/lib/types';
 import type { MarketRecord, MarketType, Timeframe } from '@/lib/types';
 
@@ -24,6 +24,8 @@ export interface ScanRow {
   marketType: MarketType;
   price: number;
   priceChangePercent: number;
+  /** Current candle change % for the scanned timeframe (close vs candle open). */
+  timeframeChangePercent: number | null;
   volumeUsd: number | null;
   timeframe: Timeframe;
   detectedAt: number;
@@ -47,12 +49,14 @@ async function runScan(kind: ScanKind, interval: Timeframe, lookback: number, mi
       const klines = await getKlines(record.marketType, record.symbol, interval, Math.max(120, lookback * 3));
       if (klines.length < lookback + 2) return;
       const detectedAt = Date.now();
+      const tfPerf = currentCandleChange(klines, detectedAt);
       const base = {
         recordId: record.id,
         symbol: record.symbol,
         marketType: record.marketType,
         price: record.price,
         priceChangePercent: record.priceChangePercent,
+        timeframeChangePercent: tfPerf ? tfPerf.changePercent : null,
         volumeUsd: record.volumeUsd,
         timeframe: interval,
         detectedAt,

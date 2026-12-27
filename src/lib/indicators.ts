@@ -142,6 +142,48 @@ export function roc(closes: number[], period = 10): number {
   return prev === 0 ? NaN : ((last - prev) / prev) * 100;
 }
 
+export interface CandleChange {
+  /** Latest candle change %: (close − open) / open × 100 (live while forming) */
+  changePercent: number;
+  /** Previous completed candle change %, if a previous candle is present */
+  previousChangePercent: number | null;
+  candleOpen: number;
+  candleClose: number;
+  candleHigh: number;
+  candleLow: number;
+  candleOpenTime: number;
+  candleCloseTime: number;
+  isForming: boolean;
+}
+
+/**
+ * Timeframe candle performance — the basis of the screener's dynamic
+ * "{TF} Change %" column and Top Gainers/Losers ranking.
+ *
+ * For interval `4h` this uses the latest 4h candle from Binance klines:
+ * change = (latestClose − latestOpen) / latestOpen × 100. While the candle
+ * is still forming the value moves with price; `isForming` flags that.
+ * This is deliberately NOT the rolling 24h ticker change.
+ */
+export function currentCandleChange(klines: Kline[], now = Date.now()): CandleChange | null {
+  if (klines.length === 0) return null;
+  const last = klines[klines.length - 1];
+  if (!Number.isFinite(last.open) || last.open <= 0 || !Number.isFinite(last.close)) return null;
+  const pct = (c: Kline) => (c.open > 0 ? ((c.close - c.open) / c.open) * 100 : null);
+  const prev = klines.length > 1 ? klines[klines.length - 2] : null;
+  return {
+    changePercent: ((last.close - last.open) / last.open) * 100,
+    previousChangePercent: prev ? pct(prev) : null,
+    candleOpen: last.open,
+    candleClose: last.close,
+    candleHigh: last.high,
+    candleLow: last.low,
+    candleOpenTime: last.openTime,
+    candleCloseTime: last.closeTime,
+    isForming: now < last.closeTime,
+  };
+}
+
 /** ADX (simplified Wilder) — trend strength 0-100. */
 export function adx(klines: Kline[], period = 14): number {
   if (klines.length <= period * 2) return NaN;

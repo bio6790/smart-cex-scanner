@@ -20,6 +20,7 @@ Lightweight-Charts — for **Binance Spot + USDⓈ-M Futures + COIN-M Futures**.
 | **Live engine** | One `!miniTicker@arr` WebSocket per market (Spot / USDⓈ-M / COIN-M), exponential-backoff reconnect with host rotation, stale-data watchdog, REST snapshot reconciliation every 60s and after every reconnect. Honest `LIVE / DELAYED / DISCONNECTED / RECONNECTING` status per market in the header. |
 | **CEX Screener** | Sortable/searchable table (price, 24h %, volume USD, high/low, funding, OI, updated), column show/hide, CSV export, SPOT / FUTURES / ALL modes. Spot, USDⓈ-M and COIN-M records are never merged — every row is labeled with its market type. |
 | **Advanced filters** | Market mode & types, quote currency, price/change/volume/funding/OI ranges, positive/negative only, live search. Saved screeners (create/apply/duplicate/delete). |
+| **Timeframe change** | The Change column follows the selected timeframe: pick `4h` and every list shows/ranks by the **current 4h candle change** (close vs candle open, live while forming) from Binance klines via `/api/timeframe-performance`. The rolling 24H change stays as a separate reference column/fallback label — the two are never mixed. Change filters and Positive/Negative toggles act on the timeframe basis. |
 | **Detection scanners** | Volume Spike, Early Pump, Early Dump, Breakout, Momentum — computed server-side from real candles (top-N by USD volume, concurrency-capped, cached). Incomplete candles are excluded from averages/levels. Every row has a **“Why?”** expansion with the exact rules that fired. |
 | **Smart Signal** | 0–100 bullish/bearish analytical scores (volume 25 · momentum 25 · EMA alignment 20 · breakout 15 · RSI 15) with per-factor reasons. Rankings, not probabilities. |
 | **Futures analytics** | Funding Rate monitor (mark vs index premium, next funding time, annualized estimate; merges rates into the screener) and Open Interest monitor (live OI, history change, 5m sparkline, the four price/OI regimes with explanations). |
@@ -56,6 +57,7 @@ API routes proxy, cache (5–30s TTLs) and rate-limit Binance requests:
 | `GET /api/klines?market=&symbol=&interval=&limit=` | Candles (1m,3m,5m,15m,30m,1h,2h,4h,6h,12h,1D,1W) |
 | `GET /api/funding?market=usdtm\|coinm` | All premiumIndex rows (funding, mark, index) |
 | `GET /api/open-interest?market=&symbol=&history=1` | Live OI (+5m history; history failure never breaks the live value) |
+| `GET /api/timeframe-performance?interval=4h&market=all&perMarket=400` (or `&symbols=SPOT:BTCUSDT,USDT-M:ETHUSDT`) | Current-candle change % per instrument for the selected timeframe — powers the dynamic `{TF} Change %` column and Top Gainers/Losers ranking |
 | `GET /api/scan?kind=volume-spike\|breakout\|momentum\|early-pump\|early-dump\|smart&interval=&lookback=&minMultiplier=&minQuoteVolumeUsd=&topN=&market=` | Detection pipeline: tickers → top-N by USD volume → klines → indicators → ranked results with reasons |
 
 ## Binance integration notes

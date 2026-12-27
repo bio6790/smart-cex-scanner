@@ -36,9 +36,9 @@ export default function Page() {
             <button onClick={() => setTheme('light')} className={`rounded px-4 py-2 text-sm font-semibold ${theme === 'light' ? 'bg-brand text-ink-950' : 'bg-ink-800 text-ink-400'}`}>☀️ Light</button>
             <button onClick={toggleSidebar} className={`rounded px-4 py-2 text-sm font-semibold ${collapsed ? 'bg-brand text-ink-950' : 'bg-ink-800 text-ink-400'}`}>Sidebar {collapsed ? 'collapsed' : 'expanded'}</button>
           </div>
-          <h2 className="mb-2 mt-5 font-bold text-ink-100">Default signal timeframe</h2>
+          <h2 className="mb-2 mt-5 font-bold text-ink-100">Timeframe (list change, charts & scanners)</h2>
           <TimeframeSelect value={timeframe} onChange={setTimeframe} />
-          <p className="mt-2 text-xs text-ink-500">Used by charts and all detection scanners unless changed per-page.</p>
+          <p className="mt-2 text-xs text-ink-500">Drives the dynamic “Change %” column and Top Gainers/Losers ranking (current candle of this timeframe, e.g. 4h), plus charts and all detection scanners. The rolling 24H change stays a separate reference column.</p>
         </div>
 
         <div className="rounded-lg border border-ink-700 bg-ink-900 p-4">

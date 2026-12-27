@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { countActiveFilters } from '@/lib/filter';
+import { timeframeLabel } from '@/lib/format';
 import { inputCls, labelCls } from './ui';
 import type { MarketType } from '@/lib/types';
 
@@ -22,6 +23,8 @@ export default function FilterPanel() {
   const setFilters = useAppStore((s) => s.setFilters);
   const resetFilters = useAppStore((s) => s.resetFilters);
   const saveScreener = useAppStore((s) => s.saveScreener);
+  const timeframe = useAppStore((s) => s.timeframe);
+  const tfLabel = timeframeLabel(timeframe);
   const [name, setName] = useState('');
   const [open, setOpen] = useState(true);
   const active = countActiveFilters(filters);
@@ -89,8 +92,8 @@ export default function FilterPanel() {
           <div className="grid grid-cols-2 gap-2">
             <NumField label="Min price" value={filters.minPrice} onChange={(v) => setFilters({ minPrice: v })} />
             <NumField label="Max price" value={filters.maxPrice} onChange={(v) => setFilters({ maxPrice: v })} />
-            <NumField label="Min change %" value={filters.minChange} onChange={(v) => setFilters({ minChange: v })} />
-            <NumField label="Max change %" value={filters.maxChange} onChange={(v) => setFilters({ maxChange: v })} />
+            <NumField label={`Min ${tfLabel} change %`} value={filters.minChange} onChange={(v) => setFilters({ minChange: v })} />
+            <NumField label={`Max ${tfLabel} change %`} value={filters.maxChange} onChange={(v) => setFilters({ maxChange: v })} />
             <NumField label="Min volume USD" value={filters.minVolumeUsd} onChange={(v) => setFilters({ minVolumeUsd: v })} placeholder="e.g. 1000000" />
             <NumField label="Max volume USD" value={filters.maxVolumeUsd} onChange={(v) => setFilters({ maxVolumeUsd: v })} />
             <div className="col-span-2 flex gap-2">
@@ -98,13 +101,13 @@ export default function FilterPanel() {
                 onClick={() => setFilters({ onlyPositive: !filters.onlyPositive, onlyNegative: false })}
                 className={`flex-1 rounded px-2 py-1.5 text-xs font-semibold ${filters.onlyPositive ? 'bg-up/20 text-up' : 'bg-ink-800 text-ink-400'}`}
               >
-                Positive only
+                {tfLabel} positive only
               </button>
               <button
                 onClick={() => setFilters({ onlyNegative: !filters.onlyNegative, onlyPositive: false })}
                 className={`flex-1 rounded px-2 py-1.5 text-xs font-semibold ${filters.onlyNegative ? 'bg-down/20 text-down' : 'bg-ink-800 text-ink-400'}`}
               >
-                Negative only
+                {tfLabel} negative only
               </button>
             </div>
           </div>
@@ -115,7 +118,8 @@ export default function FilterPanel() {
             <NumField label="Min open interest" value={filters.minOpenInterest} onChange={(v) => setFilters({ minOpenInterest: v })} />
             <NumField label="Max open interest" value={filters.maxOpenInterest} onChange={(v) => setFilters({ maxOpenInterest: v })} />
             <p className="col-span-2 text-2xs leading-relaxed text-ink-500">
-              Funding / Open Interest populate from the Futures monitors (funding &amp; OI pages) and apply to futures contracts.
+              Change filters apply to the <strong className="text-brand">{tfLabel} candle change</strong> of the selected timeframe (change the timeframe above the table).
+              The rolling 24H change remains a separate reference column. Funding / Open Interest populate from the Futures monitors.
             </p>
           </div>
 

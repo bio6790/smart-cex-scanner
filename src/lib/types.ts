@@ -29,6 +29,14 @@ export interface MarketRecord {
   volumeUsd: number | null;
   /** Rolling 24h volume change % vs previous 24h (computed from klines when available) */
   volumeChangePercent: number | null;
+  /**
+   * Change % of the CURRENT candle for the selected timeframe
+   * (e.g. for `4h`: latest 4h candle close vs its open). Populated by
+   * /api/timeframe-performance — kept strictly separate from the rolling
+   * 24h `priceChangePercent` above, never overwritten by it.
+   */
+  timeframeChangePercent?: number | null;
+  timeframeChangeInterval?: Timeframe | null;
   fundingRate: number | null;
   markPrice: number | null;
   openInterest: number | null;
@@ -90,7 +98,32 @@ export const DEFAULT_FILTERS: ScreenerFilters = {
   onlyNegative: false,
 };
 
-export type SortKey = 'symbol' | 'price' | 'priceChangePercent' | 'quoteVolume' | 'volumeUsd' | 'high24h' | 'low24h' | 'fundingRate' | 'openInterest' | 'updatedAt';
+export type SortKey = 'symbol' | 'price' | 'priceChangePercent' | 'timeframeChangePercent' | 'quoteVolume' | 'volumeUsd' | 'high24h' | 'low24h' | 'fundingRate' | 'openInterest' | 'updatedAt';
+
+/**
+ * Performance of the current candle for one timeframe, e.g. interval `4h`
+ * means: changePercent = (latest 4h candle close − its open) / open × 100,
+ * where the latest candle may still be forming (isForming = true).
+ */
+export interface TimeframeChangePoint {
+  recordId: string;
+  symbol: string;
+  marketType: MarketType;
+  interval: Timeframe;
+  /** Current candle change %: (candleClose − candleOpen) / candleOpen × 100 */
+  changePercent: number;
+  /** Previous completed candle change % (for reference), if available */
+  previousChangePercent: number | null;
+  candleOpen: number;
+  candleClose: number;
+  candleHigh: number;
+  candleLow: number;
+  candleOpenTime: number;
+  candleCloseTime: number;
+  /** True while the candle is still forming (now < candleCloseTime) */
+  isForming: boolean;
+  fetchedAt: number;
+}
 
 export interface Watchlist {
   id: string;
