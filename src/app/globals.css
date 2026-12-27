@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { scroll-behavior: smooth; }
+body { @apply bg-ink-950 text-ink-200 antialiased; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { @apply rounded bg-ink-600; }
+::-webkit-scrollbar-track { background: transparent; }
+*:focus-visible { outline: 2px solid #f0b90b; outline-offset: 1px; }

@@ -1,0 +1,163 @@
+// SMART CEX SCANNER — PostgreSQL schema (Prisma)
+// Live ticker ticks are intentionally NOT stored here: they live in the
+// in-memory market state / Redis. PostgreSQL persists user data and history.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  settings   UserSettings?
+  screeners  SavedScreener[]
+  watchlists Watchlist[]
+  alerts     Alert[]
+  layouts    DashboardLayout[]
+  profiles   IndicatorProfile[]
+}
+
+model UserSettings {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  theme             String  @default("dark") // dark | light
+  sidebarCollapsed  Boolean @default(false)
+  defaultTimeframe  String  @default("15m")
+  defaultMarketMode String  @default("ALL") // ALL | SPOT | FUTURES
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SavedScreener {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean  @default(false)
+  sortKey   String   @default("quoteVolume")
+  sortDir   String   @default("desc") // asc | desc
+  timeframe String   @default("15m")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  filters ScreenerFilters[]
+
+  @@index([userId])
+}
+
+model ScreenerFilters {
+  id         String        @id @default(cuid())
+  screenerId String
+  screener   SavedScreener @relation(fields: [screenerId], references: [id], onDelete: Cascade)
+
+  // Flat condition list (AND/OR + optional group key for nesting)
+  field     String // e.g. priceChangePercent, volumeUsd, fundingRate
+  operator  String // gt | lt | gte | lte | between | in | contains
+  value     String // primary value (stringified)
+  valueTo   String? // upper bound for "between"
+  logic     String  @default("AND") // AND | OR
+  groupKey  String?
+
+  @@index([screenerId])
+}
+
+model Watchlist {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  symbols WatchlistSymbols[]
+
+  @@index([userId])
+}
+
+model WatchlistSymbols {
+  id          String    @id @default(cuid())
+  watchlistId String
+  watchlist   Watchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  // Market record id format: `${marketType}:${symbol}` e.g. "USDT-M:BTCUSDT"
+  recordId    String
+  marketType  String // SPOT | USDT-M | COIN-M
+  symbol      String
+  note        String?
+  sortOrder   Int      @default(0)
+
+  @@unique([watchlistId, recordId])
+  @@index([watchlistId])
+}
+
+model Alert {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recordId  String // `${marketType}:${symbol}`
+  marketType String
+  symbol    String
+  condition String // price_above | price_below | change_above | change_below | volume_above | funding_above | funding_below ...
+  threshold Float
+  enabled   Boolean  @default(true)
+  recurring Boolean  @default(false)
+  lastTriggeredAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  history AlertHistory[]
+
+  @@index([userId, enabled])
+}
+
+model AlertHistory {
+  id          String   @id @default(cuid())
+  alertId     String
+  alert       Alert    @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  message     String
+  triggeredAt DateTime @default(now())
+
+  @@index([alertId, triggeredAt])
+}
+
+model DashboardLayout {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean  @default(false)
+  // JSON: { panels: [{ id, visible, width }...], order: [...] }
+  layout    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model IndicatorProfile {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean  @default(false)
+  // JSON weights for Smart Signal engine, e.g.
+  // { volume: 25, momentum: 25, emaAlignment: 20, breakout: 15, rsi: 15, enabled: {...} }
+  weights   Json
+  lookback  Int      @default(20)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
